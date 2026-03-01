@@ -1,0 +1,5 @@
+{
+  "name": "SpendWise",
+  "description": "A sleek, mobile-first daily expense and income tracker with real-time summaries and data persistence.",
+  "requestFramePermissions": ["camera"]
+}

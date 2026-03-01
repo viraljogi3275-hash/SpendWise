@@ -4,7 +4,14 @@ import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
 
-const db = new Database("transactions.db");
+const dbPath = process.env.DATABASE_PATH || "transactions.db";
+// Ensure directory exists if it's in a subfolder
+const dbDir = path.dirname(dbPath);
+if (dbDir !== "." && !fs.existsSync(dbDir)) {
+  fs.mkdirSync(dbDir, { recursive: true });
+}
+
+const db = new Database(dbPath);
 db.pragma('journal_mode = WAL');
 
 // Initialize database
@@ -85,7 +92,7 @@ const getOrCreateUser = (email: string) => {
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = process.env.PORT || 3000;
 
   // Vite middleware for development
   const isProd = process.env.NODE_ENV === "production";

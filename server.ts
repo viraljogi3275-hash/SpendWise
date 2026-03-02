@@ -218,6 +218,43 @@ async function startServer() {
     }
   });
 
+  app.put("/api/transactions/:id", (req, res) => {
+    const user = (req as any).user;
+    if (!user) return res.status(401).json({ error: "Unauthorized" });
+
+    const { id } = req.params;
+    const { type, amount, category, description, date, currency, is_recurring, frequency, receipt_image } = req.body;
+    
+    try {
+      // Ensure transaction belongs to user
+      const existing = db.prepare("SELECT * FROM transactions WHERE id = ? AND user_id = ?").get(id, user.effectiveId);
+      if (!existing) return res.status(404).json({ error: "Transaction not found" });
+
+      db.prepare(
+        "UPDATE transactions SET type = ?, amount = ?, category = ?, description = ?, date = ?, currency = ?, is_recurring = ?, frequency = ?, receipt_image = ? WHERE id = ?"
+      ).run(type, amount, category, description, date, currency || 'USD', is_recurring ? 1 : 0, frequency || null, receipt_image || null, id);
+      
+      const updated = db.prepare("SELECT * FROM transactions WHERE id = ?").get(id);
+      res.json(updated);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update transaction" });
+    }
+  });
+
+  app.delete("/api/transactions/:id", (req, res) => {
+    const user = (req as any).user;
+    if (!user) return res.status(401).json({ error: "Unauthorized" });
+
+    const { id } = req.params;
+    try {
+      const result = db.prepare("DELETE FROM transactions WHERE id = ? AND user_id = ?").run(id, user.effectiveId);
+      if (result.changes === 0) return res.status(404).json({ error: "Transaction not found" });
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to delete transaction" });
+    }
+  });
+
   // Share API
   app.post("/api/share", (req, res) => {
     const user = (req as any).user;
@@ -311,7 +348,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  app.listen(Number(PORT), "0.0.0.0", () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
   });
 }

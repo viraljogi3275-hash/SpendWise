@@ -21,7 +21,8 @@ import {
   RefreshCw,
   Settings,
   Share2,
-  PlusCircle
+  PlusCircle,
+  Pencil
 } from 'lucide-react';
 import { format, parseISO, startOfMonth, endOfMonth, isWithinInterval } from 'date-fns';
 import { 
@@ -47,6 +48,8 @@ export default function App() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'transactions' | 'reports' | 'settings'>('dashboard');
@@ -213,9 +216,10 @@ export default function App() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!amount || isNaN(Number(amount))) return;
+    if (!amount || isNaN(Number(amount)) || isSubmitting) return;
 
-    const newTransaction = {
+    setIsSubmitting(true);
+    const transactionData = {
       type,
       amount: Number(amount),
       category,
@@ -228,13 +232,18 @@ export default function App() {
     };
 
     try {
-      const res = await fetch('/api/transactions', {
-        method: 'POST',
+      const url = editingTransaction 
+        ? `/api/transactions/${editingTransaction.id}` 
+        : '/api/transactions';
+      const method = editingTransaction ? 'PUT' : 'POST';
+
+      const res = await fetch(url, {
+        method,
         headers: { 
           'Content-Type': 'application/json',
           'x-user-email': userEmail!
         },
-        body: JSON.stringify(newTransaction)
+        body: JSON.stringify(transactionData)
       });
       if (res.ok) {
         fetchTransactions();
@@ -243,19 +252,38 @@ export default function App() {
       }
     } catch (error) {
       console.error('Failed to save:', error);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleDelete = async (id: number) => {
+    if (!confirm('Are you sure you want to delete this transaction?')) return;
     try {
-      await fetch('/api/transactions/' + id, { 
+      const res = await fetch('/api/transactions/' + id, { 
         method: 'DELETE',
         headers: { 'x-user-email': userEmail! }
       });
-      setTransactions(prev => prev.filter(t => t.id !== id));
+      if (res.ok) {
+        setTransactions(prev => prev.filter(t => t.id !== id));
+      }
     } catch (error) {
       console.error('Failed to delete:', error);
     }
+  };
+
+  const handleEdit = (t: Transaction) => {
+    setEditingTransaction(t);
+    setType(t.type);
+    setAmount(t.amount.toString());
+    setCategory(t.category);
+    setDescription(t.description || '');
+    setDate(t.date);
+    setCurrency(t.currency || 'USD');
+    setIsRecurring(!!t.is_recurring);
+    setFrequency(t.frequency || 'monthly');
+    setReceiptImage(t.receipt_image || null);
+    setIsModalOpen(true);
   };
 
   const handleShare = async (e: React.FormEvent) => {
@@ -312,6 +340,7 @@ export default function App() {
   };
 
   const resetForm = () => {
+    setEditingTransaction(null);
     setType('expense');
     setAmount('');
     setCategory(categories.find(c => c.type === 'expense')?.name || '');
@@ -560,7 +589,7 @@ export default function App() {
               </div>
               <div className="space-y-3">
                 {transactions.slice(0, 5).map((t: Transaction) => (
-                  <TransactionItem key={t.id} transaction={t} onDelete={handleDelete} />
+                  <TransactionItem key={t.id} transaction={t} onDelete={handleDelete} onEdit={handleEdit} />
                 ))}
               </div>
             </div>
@@ -591,7 +620,7 @@ export default function App() {
 
             <div className="space-y-3">
               {transactions.map((t: Transaction) => (
-                <TransactionItem key={t.id} transaction={t} onDelete={handleDelete} />
+                <TransactionItem key={t.id} transaction={t} onDelete={handleDelete} onEdit={handleEdit} />
               ))}
             </div>
           </div>
@@ -765,9 +794,9 @@ export default function App() {
           <>
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsModalOpen(false)} className="fixed inset-0 z-40 bg-zinc-900/40 backdrop-blur-sm" />
             <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} className="fixed bottom-0 left-0 right-0 z-50 rounded-t-[32px] bg-white p-8 shadow-2xl max-h-[90vh] overflow-y-auto">
-              <div className="mx-auto max-w-lg">
+              <div className="mx-auto max-max-w-lg">
                 <div className="flex items-center justify-between mb-8">
-                  <h2 className="text-2xl font-bold">Add Transaction</h2>
+                  <h2 className="text-2xl font-bold">{editingTransaction ? 'Edit Transaction' : 'Add Transaction'}</h2>
                   <div className="flex gap-2">
                     <button 
                       onClick={() => fileInputRef.current?.click()}
@@ -841,7 +870,17 @@ export default function App() {
                     </div>
                   )}
 
-                  <button type="submit" className="w-full rounded-2xl bg-zinc-900 py-5 text-lg font-bold text-white shadow-xl">Save Transaction</button>
+                  <button 
+                    type="submit" 
+                    disabled={isSubmitting}
+                    className={cn(
+                      "w-full rounded-2xl py-5 text-lg font-bold text-white shadow-xl transition-all flex items-center justify-center gap-2",
+                      isSubmitting ? "bg-zinc-400 cursor-not-allowed" : "bg-zinc-900 active:scale-[0.98]"
+                    )}
+                  >
+                    {isSubmitting && <RefreshCw size={20} className="animate-spin" />}
+                    {isSubmitting ? 'Processing...' : (editingTransaction ? 'Update Transaction' : 'Save Transaction')}
+                  </button>
                 </form>
               </div>
             </motion.div>
@@ -875,7 +914,7 @@ export default function App() {
   );
 }
 
- const TransactionItem = ({ transaction, onDelete }: { transaction: Transaction, onDelete: (id: number) => void | Promise<void>, key?: any }) => {
+ const TransactionItem = ({ transaction, onDelete, onEdit }: { transaction: Transaction, onDelete: (id: number) => void | Promise<void>, onEdit: (t: Transaction) => void, key?: any }) => {
   const isExpense = transaction.type === 'expense';
   const [showImage, setShowImage] = useState(false);
 
@@ -902,13 +941,16 @@ export default function App() {
             )}
           </div>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="text-right">
+        <div className="flex items-center gap-2">
+          <div className="text-right mr-2">
             <p className={cn("font-bold", isExpense ? "text-rose-500" : "text-emerald-500")}>
               {isExpense ? '-' : '+'}{transaction.currency === 'USD' ? '$' : transaction.currency + ' '}{transaction.amount.toLocaleString()}
             </p>
           </div>
-          <button onClick={() => onDelete(transaction.id)} className="opacity-0 group-hover:opacity-100 transition-opacity p-2 text-zinc-300 hover:text-rose-500"><Trash2 size={16} /></button>
+          <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+            <button onClick={() => onEdit(transaction)} className="p-2 text-zinc-300 hover:text-zinc-900"><Pencil size={16} /></button>
+            <button onClick={() => onDelete(transaction.id)} className="p-2 text-zinc-300 hover:text-rose-500"><Trash2 size={16} /></button>
+          </div>
         </div>
       </motion.div>
       
